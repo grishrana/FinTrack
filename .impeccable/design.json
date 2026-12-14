@@ -1,0 +1,32 @@
+{
+  "direction": "Date Stamp",
+  "summary": "Compact date marks, fresh green palette, focused expense entry.",
+  "source": "Implemented Flutter interface in lib/main.dart",
+  "tokens": {
+    "color": {
+      "evergreen": "#183A35",
+      "mist": "#E8F0E9",
+      "paper": "#FAF8F1",
+      "vermilion": "#D8573F",
+      "ink": "#182320",
+      "muted": "#65736E",
+      "input": "#F2F5F0",
+      "border": "#DDE6DE"
+    },
+    "shapePx": {
+      "dateStamp": 11,
+      "field": 14,
+      "card": 16
+    },
+    "spacingPx": {
+      "contentInset": 20,
+      "cardPadding": 20,
+      "formGap": 12
+    },
+    "breakpointPx": 840,
+    "type": {
+      "family": "Platform sans-serif via Flutter Material 3",
+      "style": "Compact labels, prominent transaction amounts"
+    }
+  }
+}
