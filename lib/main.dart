@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -122,6 +124,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
   Timer? _syncTimer;
   List<FinanceTransaction> _transactions = const [];
   List<String> _frequentNotes = const [];
+  final Set<String> _selectedTransactions = {};
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   int _selectedPage = 0;
   bool _ready = false;
@@ -130,6 +133,10 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
   bool _isForeground = true;
   bool _refreshPending = false;
   bool _sheetView = false;
+  String? _categoryFilter;
+  PaymentMethod? _paymentModeFilter;
+  String? _creditCategoryFilter;
+  PaymentMethod? _creditPaymentModeFilter;
 
   @override
   void initState() {
@@ -268,6 +275,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
     if (shouldDelete != true) return;
     try {
       await _store.deleteTransaction(transaction);
+      _selectedTransactions.remove(transaction.id);
       await _reload();
       _showMessage('Transaction deleted.');
     } catch (_) {
@@ -275,6 +283,101 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
       _showMessage(
         'Deleted locally. It will sync when the shared folder is ready.',
       );
+    }
+  }
+
+  void _setTransactionSelected(String id, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedTransactions.add(id);
+      } else {
+        _selectedTransactions.remove(id);
+      }
+    });
+  }
+
+  Future<void> _deleteSelectedTransactions(
+    List<FinanceTransaction> selected,
+  ) async {
+    if (selected.isEmpty) return;
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          'Delete ${selected.length} transaction${selected.length == 1 ? '' : 's'}?',
+        ),
+        content: const Text(
+          'This change will also sync to your other devices.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (shouldDelete != true) return;
+    try {
+      for (final transaction in selected) {
+        await _store.deleteTransaction(transaction);
+      }
+      setState(() => _selectedTransactions.clear());
+      await _reload();
+      _showMessage(
+        '${selected.length} transaction${selected.length == 1 ? '' : 's'} deleted.',
+      );
+    } catch (_) {
+      await _reload();
+      _showMessage('Some selected transactions may have been deleted locally.');
+    }
+  }
+
+  Future<void> _editSelectedTransaction(FinanceTransaction transaction) async {
+    setState(() => _selectedTransactions.remove(transaction.id));
+    await _openEntryForm(current: transaction);
+  }
+
+  Future<void> _exportCsv({required bool wholeYear}) async {
+    try {
+      final transactions = <FinanceTransaction>[];
+      final months = wholeYear
+          ? List.generate(12, (index) => DateTime(_month.year, index + 1))
+          : [_month];
+      for (final month in months) {
+        await _store.syncNow(month: month);
+        transactions.addAll(
+          await _store.loadTransactions(
+            month: month,
+            sync: false,
+            updateBudget: false,
+          ),
+        );
+      }
+      transactions.sort((a, b) {
+        final dateOrder = a.date.compareTo(b.date);
+        return dateOrder != 0 ? dateOrder : a.updatedAt.compareTo(b.updatedAt);
+      });
+      final csv = _transactionsToCsv(transactions);
+      final fileName = wholeYear
+          ? 'FinTrack-${_month.year}.csv'
+          : 'FinTrack-${_month.year}-${_month.month.toString().padLeft(2, '0')}.csv';
+      final outputPath = await FilePicker.saveFile(
+        dialogTitle: 'Export transactions as CSV',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: const ['csv'],
+        bytes: Uint8List.fromList(utf8.encode('\uFEFF$csv')),
+      );
+      if (outputPath != null) {
+        _showMessage('CSV exported with ${transactions.length} transactions.');
+      }
+    } catch (_) {
+      _showMessage('Could not export the CSV file.');
     }
   }
 
@@ -302,7 +405,12 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
   }
 
   void _changeMonth(int amount) {
-    setState(() => _month = DateTime(_month.year, _month.month + amount));
+    _selectedTransactions.clear();
+    setState(() {
+      _month = DateTime(_month.year, _month.month + amount);
+      _categoryFilter = null;
+      _creditCategoryFilter = null;
+    });
     _reload();
   }
 
@@ -445,11 +553,24 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
   }
 
   Widget _transactionsPage() {
-    final visible = _transactions
+    final monthEntries = _transactions
         .where((transaction) => _inMonth(transaction.date, _month))
         .toList();
-    final income = _total(visible, TransactionKind.income);
-    final expenses = _total(visible, TransactionKind.expense);
+    final categories =
+        monthEntries.map((transaction) => transaction.category).toSet().toList()
+          ..sort();
+    final visible = monthEntries.where((transaction) {
+      if (_categoryFilter != null && transaction.category != _categoryFilter) {
+        return false;
+      }
+      return _paymentModeFilter == null ||
+          transaction.paymentMethod == _paymentModeFilter;
+    }).toList();
+    final income = _total(monthEntries, TransactionKind.income);
+    final expenses = _total(monthEntries, TransactionKind.expense);
+    final selected = visible
+        .where((transaction) => _selectedTransactions.contains(transaction.id))
+        .toList();
     final contentWidth = MediaQuery.sizeOf(context).width >= 840
         ? 1080.0
         : 700.0;
@@ -464,6 +585,22 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
             _monthSelector(),
             const SizedBox(height: 12),
             _monthBalanceCard(income, expenses),
+            if (monthEntries.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _categoryPaymentFilters(
+                categories: categories,
+                categoryValue: _categoryFilter,
+                paymentValue: _paymentModeFilter,
+                onCategoryChanged: (value) => setState(() {
+                  _categoryFilter = value;
+                  _selectedTransactions.clear();
+                }),
+                onPaymentChanged: (value) => setState(() {
+                  _paymentModeFilter = value;
+                  _selectedTransactions.clear();
+                }),
+              ),
+            ],
             const SizedBox(height: 22),
             Row(
               children: [
@@ -473,9 +610,27 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
+                PopupMenuButton<bool>(
+                  tooltip: 'Export CSV',
+                  icon: const Icon(Icons.ios_share_outlined),
+                  onSelected: (year) => _exportCsv(wholeYear: year),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: false,
+                      child: Text('Export ${_monthName(_month)}'),
+                    ),
+                    PopupMenuItem(
+                      value: true,
+                      child: Text('Export ${_month.year}'),
+                    ),
+                  ],
+                ),
                 IconButton.filledTonal(
                   tooltip: _sheetView ? 'List view' : 'Sheet view',
-                  onPressed: () => setState(() => _sheetView = !_sheetView),
+                  onPressed: () => setState(() {
+                    _sheetView = !_sheetView;
+                    _selectedTransactions.clear();
+                  }),
                   icon: Icon(
                     _sheetView
                         ? Icons.view_agenda_outlined
@@ -483,7 +638,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                   ),
                 ),
                 Text(
-                  '${visible.length} this month',
+                  '${visible.length} of ${monthEntries.length} this month',
                   style: Theme.of(
                     context,
                   ).textTheme.labelLarge?.copyWith(color: _muted),
@@ -491,8 +646,58 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
               ],
             ),
             const SizedBox(height: 10),
-            if (visible.isEmpty)
+            if (_sheetView && selected.isNotEmpty) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Text('${selected.length} selected'),
+                      const Spacer(),
+                      if (selected.length == 1)
+                        TextButton.icon(
+                          onPressed: () =>
+                              _editSelectedTransaction(selected.single),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Edit'),
+                        ),
+                      TextButton.icon(
+                        onPressed: () => _deleteSelectedTransactions(selected),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Delete'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (visible.isEmpty && monthEntries.isEmpty)
               _emptyTransactions()
+            else if (visible.isEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text('No transactions match these filters.'),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _categoryFilter = null;
+                          _paymentModeFilter = null;
+                          _selectedTransactions.clear();
+                        }),
+                        child: const Text('Clear'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             else if (_sheetView)
               _transactionSheet(visible)
             else
@@ -557,6 +762,68 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
     );
   }
 
+  Widget _categoryPaymentFilters({
+    required List<String> categories,
+    required String? categoryValue,
+    required PaymentMethod? paymentValue,
+    required ValueChanged<String?> onCategoryChanged,
+    required ValueChanged<PaymentMethod?> onPaymentChanged,
+    String categoryLabel = 'Category',
+  }) => Row(
+    children: [
+      Expanded(
+        child: DropdownButtonFormField<String?>(
+          initialValue: categoryValue,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: categoryLabel,
+            prefixIcon: Icon(Icons.category_outlined),
+            isDense: true,
+          ),
+          items: [
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('All categories'),
+            ),
+            for (final category in categories)
+              DropdownMenuItem<String?>(
+                value: category,
+                child: Text(category, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: onCategoryChanged,
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: DropdownButtonFormField<PaymentMethod?>(
+          initialValue: paymentValue,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Payment mode',
+            prefixIcon: Icon(Icons.payments_outlined),
+            isDense: true,
+          ),
+          items: const [
+            DropdownMenuItem<PaymentMethod?>(
+              value: null,
+              child: Text('All modes'),
+            ),
+            DropdownMenuItem<PaymentMethod?>(
+              value: PaymentMethod.cash,
+              child: Text('Cash'),
+            ),
+            DropdownMenuItem<PaymentMethod?>(
+              value: PaymentMethod.online,
+              child: Text('Online'),
+            ),
+          ],
+          onChanged: onPaymentChanged,
+        ),
+      ),
+    ],
+  );
+
   Widget _monthBalanceCard(int income, int expenses) {
     final net = income - expenses;
     return Card(
@@ -610,11 +877,11 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
         0,
         (sum, t) =>
             sum +
-            (t.kind == TransactionKind.income
-                ? t.amountMinor
-                : t.kind == TransactionKind.expense
-                ? -t.amountMinor
-                : 0),
+            switch (t.kind) {
+              TransactionKind.income ||
+              TransactionKind.borrowed => t.amountMinor,
+              TransactionKind.expense || TransactionKind.lent => -t.amountMinor,
+            },
       );
 
   Widget _transactionSheet(List<FinanceTransaction> rows) {
@@ -630,6 +897,14 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: DataTable(
+          showCheckboxColumn: true,
+          onSelectAll: (selected) => setState(() {
+            if (selected == true) {
+              _selectedTransactions.addAll(rows.map((row) => row.id));
+            } else {
+              _selectedTransactions.removeAll(rows.map((row) => row.id));
+            }
+          }),
           columnSpacing: 22,
           columns: const [
             DataColumn(label: Text('Date')),
@@ -642,19 +917,40 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
           rows: [
             for (final t in rows)
               DataRow(
+                selected: _selectedTransactions.contains(t.id),
                 cells: [
-                  DataCell(Text('${t.date.day} ${_monthShort(t.date)}')),
-                  DataCell(Text(t.category)),
-                  DataCell(Text(_kindLabel(t.kind))),
-                  DataCell(Text(t.note.isEmpty ? '—' : t.note)),
-                  DataCell(Text(t.paymentMethod.name.toUpperCase())),
+                  DataCell(
+                    Text('${t.date.day} ${_monthShort(t.date)}'),
+                    onTap: () => _openEntryForm(current: t),
+                  ),
+                  DataCell(
+                    Text(t.category),
+                    onTap: () => _openEntryForm(current: t),
+                  ),
+                  DataCell(
+                    Text(_kindLabel(t.kind)),
+                    onTap: () => _openEntryForm(current: t),
+                  ),
+                  DataCell(
+                    Text(t.note.isEmpty ? '—' : t.note),
+                    onTap: () => _openEntryForm(current: t),
+                  ),
+                  DataCell(
+                    Text(t.paymentMethod.name.toUpperCase()),
+                    onTap: () => _openEntryForm(current: t),
+                  ),
                   DataCell(
                     Text(
                       '${t.kind == TransactionKind.income || t.kind == TransactionKind.lent ? '+' : '−'}${formatNpr(t.amountMinor)}',
                     ),
+                    onTap: () => _openEntryForm(current: t),
                   ),
                 ],
-                onSelectChanged: (_) => _openEntryForm(current: t),
+                onSelectChanged: (selected) {
+                  if (selected != null) {
+                    _setTransactionSelected(t.id, selected);
+                  }
+                },
               ),
           ],
         ),
@@ -665,8 +961,11 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
   Widget _mobileSheetRow(FinanceTransaction transaction) => Card(
     margin: const EdgeInsets.only(bottom: 10),
     clipBehavior: Clip.antiAlias,
+    color: _selectedTransactions.contains(transaction.id)
+        ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: .6)
+        : null,
     child: InkWell(
-      onTap: () => _openEntryForm(current: transaction),
+      onTap: () => _editSelectedTransaction(transaction),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -674,6 +973,13 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
           children: [
             Row(
               children: [
+                Checkbox(
+                  value: _selectedTransactions.contains(transaction.id),
+                  onChanged: (selected) => _setTransactionSelected(
+                    transaction.id,
+                    selected ?? false,
+                  ),
+                ),
                 _DateStamp(date: transaction.date),
                 const SizedBox(width: 12),
                 Expanded(
@@ -836,8 +1142,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 15),
             FilledButton.icon(
-              onPressed: () =>
-                  _openEntryForm(initialKind: TransactionKind.lent),
+              onPressed: _openEntryForm,
               icon: const Icon(Icons.add),
               label: const Text('Add an expense'),
             ),
@@ -868,6 +1173,33 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
     }
     final sorted = grouped.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    final dailyTotals = <DateTime, _DailyTotals>{};
+    for (final transaction in monthEntries) {
+      final date = DateTime(
+        transaction.date.year,
+        transaction.date.month,
+        transaction.date.day,
+      );
+      final totals = dailyTotals.putIfAbsent(date, () => _DailyTotals(date));
+      if (transaction.kind == TransactionKind.expense) {
+        totals.expense += transaction.amountMinor;
+      } else if (transaction.kind == TransactionKind.income) {
+        totals.income += transaction.amountMinor;
+      } else if (transaction.kind == TransactionKind.lent) {
+        totals.lent += transaction.amountMinor;
+      } else {
+        totals.borrowed += transaction.amountMinor;
+      }
+    }
+    final chronologicalDays = dailyTotals.values.toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    var runningBalance = _store.monthlyOpeningBalanceMinor;
+    for (final day in chronologicalDays) {
+      day.startingMoney = runningBalance;
+      runningBalance += day.income + day.borrowed - day.expense - day.lent;
+      day.endingMoney = runningBalance;
+    }
+    final daily = chronologicalDays.reversed.toList();
 
     return Align(
       alignment: Alignment.topCenter,
@@ -954,11 +1286,175 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+            const SizedBox(height: 22),
+            _dailyNetSection(daily),
           ],
         ),
       ),
     );
   }
+
+  Widget _dailyNetSection(List<_DailyTotals> days) {
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Daily expense & net',
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Net expense = expenses minus income for that day.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: _muted),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _editOpeningBalance,
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            label: Text(
+              _store.monthlyOpeningBalanceMinor == 0
+                  ? 'Set starting money'
+                  : 'Starting money · ${formatNpr(_store.monthlyOpeningBalanceMinor)}',
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (days.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                'Daily totals will appear after you add income or expenses.',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: _muted),
+              ),
+            ),
+          )
+        else if (wide)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const [
+                  DataColumn(label: Text('Date')),
+                  DataColumn(label: Text('Starting'), numeric: true),
+                  DataColumn(label: Text('Income'), numeric: true),
+                  DataColumn(label: Text('Expense'), numeric: true),
+                  DataColumn(label: Text('Lent'), numeric: true),
+                  DataColumn(label: Text('Borrowed'), numeric: true),
+                  DataColumn(label: Text('Net expense'), numeric: true),
+                  DataColumn(label: Text('Ending'), numeric: true),
+                ],
+                rows: [
+                  for (final day in days)
+                    DataRow(
+                      cells: [
+                        DataCell(
+                          Text('${day.date.day} ${_monthShort(day.date)}'),
+                        ),
+                        DataCell(Text(formatNpr(day.startingMoney))),
+                        DataCell(Text(formatNpr(day.income))),
+                        DataCell(Text(formatNpr(day.expense))),
+                        DataCell(Text(formatNpr(day.lent))),
+                        DataCell(Text(formatNpr(day.borrowed))),
+                        DataCell(
+                          Text(
+                            formatNpr(day.expense - day.income),
+                            style: TextStyle(
+                              color: day.expense >= day.income
+                                  ? _vermilion
+                                  : _evergreen,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            formatNpr(day.endingMoney),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          )
+        else
+          Column(
+            children: [
+              for (final day in days)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 9),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${day.date.day} ${_monthShort(day.date)}',
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 12),
+                        _dailyMetric('Starting money', day.startingMoney),
+                        const SizedBox(height: 8),
+                        _dailyMetric('Income', day.income),
+                        const SizedBox(height: 8),
+                        _dailyMetric('Expense', day.expense),
+                        if (day.lent > 0) ...[
+                          const SizedBox(height: 8),
+                          _dailyMetric('Lent', day.lent),
+                        ],
+                        if (day.borrowed > 0) ...[
+                          const SizedBox(height: 8),
+                          _dailyMetric('Borrowed', day.borrowed),
+                        ],
+                        const Divider(height: 18),
+                        _dailyMetric(
+                          'Net expense',
+                          day.expense - day.income,
+                          emphasized: true,
+                        ),
+                        const SizedBox(height: 8),
+                        _dailyMetric(
+                          'Ending money',
+                          day.endingMoney,
+                          emphasized: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _dailyMetric(String label, int amount, {bool emphasized = false}) =>
+      Row(
+        children: [
+          Expanded(
+            child: Text(label, style: TextStyle(color: _muted)),
+          ),
+          Text(
+            formatNpr(amount),
+            style: TextStyle(
+              fontWeight: emphasized ? FontWeight.w700 : FontWeight.w500,
+              color: emphasized
+                  ? (amount >= 0 ? _vermilion : _evergreen)
+                  : null,
+            ),
+          ),
+        ],
+      );
 
   Widget _budgetCard(int spent) {
     final budget = _store.monthlyBudgetMinor;
@@ -1070,8 +1566,48 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  Future<void> _editOpeningBalance() async {
+    final controller = TextEditingController(
+      text: (_store.monthlyOpeningBalanceMinor / 100).toStringAsFixed(2),
+    );
+    final amount = await showDialog<int?>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${_monthName(_month)} starting money'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            prefixText: 'Rs  ',
+            hintText: '0.00',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = double.tryParse(controller.text.trim());
+              if (value != null && value >= 0) {
+                Navigator.pop(context, (value * 100).round());
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (amount == null) return;
+    await _store.setMonthlyOpeningBalance(amount, month: _month);
+    if (mounted) setState(() {});
+  }
+
   Widget _creditsPage() {
-    final credits = _transactions
+    final monthCredits = _transactions
         .where(
           (t) =>
               _inMonth(t.date, _month) &&
@@ -1079,6 +1615,17 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                   t.kind == TransactionKind.borrowed),
         )
         .toList();
+    final creditCategories =
+        monthCredits.map((transaction) => transaction.category).toSet().toList()
+          ..sort();
+    final credits = monthCredits.where((transaction) {
+      if (_creditCategoryFilter != null &&
+          transaction.category != _creditCategoryFilter) {
+        return false;
+      }
+      return _creditPaymentModeFilter == null ||
+          transaction.paymentMethod == _creditPaymentModeFilter;
+    }).toList();
     final lent = credits
         .where((t) => t.kind == TransactionKind.lent)
         .fold<int>(0, (sum, t) => sum + t.amountMinor);
@@ -1094,6 +1641,17 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
           children: [
             _monthSelector(),
             const SizedBox(height: 14),
+            _categoryPaymentFilters(
+              categories: creditCategories,
+              categoryValue: _creditCategoryFilter,
+              paymentValue: _creditPaymentModeFilter,
+              categoryLabel: 'Person / source',
+              onCategoryChanged: (value) =>
+                  setState(() => _creditCategoryFilter = value),
+              onPaymentChanged: (value) =>
+                  setState(() => _creditPaymentModeFilter = value),
+            ),
+            const SizedBox(height: 12),
             Card(
               color: Theme.of(context).colorScheme.primaryContainer,
               child: Padding(
@@ -1134,7 +1692,9 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                 child: Padding(
                   padding: const EdgeInsets.all(18),
                   child: Text(
-                    'Record money you lend or borrow from Add transaction.',
+                    monthCredits.isEmpty
+                        ? 'Record money you lend or borrow using Add credit record.'
+                        : 'No credit records match these filters.',
                     style: Theme.of(
                       context,
                     ).textTheme.bodyMedium?.copyWith(color: _muted),
@@ -1156,7 +1716,8 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
               ),
             const SizedBox(height: 10),
             FilledButton.icon(
-              onPressed: _openEntryForm,
+              onPressed: () =>
+                  _openEntryForm(initialKind: TransactionKind.lent),
               icon: const Icon(Icons.add),
               label: const Text('Add credit record'),
             ),
@@ -1691,34 +2252,32 @@ class _TransactionFormState extends State<TransactionForm> {
                     setState(() => _category = value ?? _categories.first),
               ),
             const SizedBox(height: 12),
-            if (!isCredit) ...[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Payment method',
-                  style: Theme.of(context).textTheme.labelLarge,
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Payment method',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+            const SizedBox(height: 6),
+            SegmentedButton<PaymentMethod>(
+              segments: const [
+                ButtonSegment(
+                  value: PaymentMethod.cash,
+                  label: Text('Cash'),
+                  icon: Icon(Icons.payments_outlined),
                 ),
-              ),
-              const SizedBox(height: 6),
-              SegmentedButton<PaymentMethod>(
-                segments: const [
-                  ButtonSegment(
-                    value: PaymentMethod.cash,
-                    label: Text('Cash'),
-                    icon: Icon(Icons.payments_outlined),
-                  ),
-                  ButtonSegment(
-                    value: PaymentMethod.online,
-                    label: Text('Online'),
-                    icon: Icon(Icons.account_balance_outlined),
-                  ),
-                ],
-                selected: {_paymentMethod},
-                onSelectionChanged: (selection) =>
-                    setState(() => _paymentMethod = selection.first),
-              ),
-              const SizedBox(height: 12),
-            ],
+                ButtonSegment(
+                  value: PaymentMethod.online,
+                  label: Text('Online'),
+                  icon: Icon(Icons.account_balance_outlined),
+                ),
+              ],
+              selected: {_paymentMethod},
+              onSelectionChanged: (selection) =>
+                  setState(() => _paymentMethod = selection.first),
+            ),
+            const SizedBox(height: 12),
             Autocomplete<String>(
               initialValue: TextEditingValue(text: _noteController.text),
               optionsBuilder: (value) {
@@ -1898,6 +2457,18 @@ class _DateStamp extends StatelessWidget {
   }
 }
 
+class _DailyTotals {
+  _DailyTotals(this.date);
+
+  final DateTime date;
+  int income = 0;
+  int expense = 0;
+  int lent = 0;
+  int borrowed = 0;
+  int startingMoney = 0;
+  int endingMoney = 0;
+}
+
 class _CategoryTotal extends StatelessWidget {
   const _CategoryTotal({
     required this.category,
@@ -1971,6 +2542,38 @@ String _kindLabel(TransactionKind kind) => switch (kind) {
   TransactionKind.lent => 'Lent',
   TransactionKind.borrowed => 'Borrowed',
 };
+
+String _transactionsToCsv(List<FinanceTransaction> transactions) {
+  String cell(String value) {
+    final safeValue = RegExp(r'^[\t\r ]*[=+\-@]').hasMatch(value)
+        ? "'$value"
+        : value;
+    return '"${safeValue.replaceAll('"', '""')}"';
+  }
+
+  final rows = <List<String>>[
+    const [
+      'Date',
+      'Type',
+      'Category',
+      'Note',
+      'Payment method',
+      'Amount',
+      'Currency',
+    ],
+    for (final transaction in transactions)
+      [
+        '${transaction.date.year.toString().padLeft(4, '0')}-${transaction.date.month.toString().padLeft(2, '0')}-${transaction.date.day.toString().padLeft(2, '0')}',
+        _kindLabel(transaction.kind),
+        transaction.category,
+        transaction.note,
+        transaction.paymentMethod.name,
+        '${transaction.amountMinor ~/ 100}.${(transaction.amountMinor % 100).toString().padLeft(2, '0')}',
+        'NPR',
+      ],
+  ];
+  return rows.map((row) => row.map(cell).join(',')).join('\r\n');
+}
 
 String _monthShort(DateTime date) => const [
   'Jan',

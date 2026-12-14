@@ -68,6 +68,7 @@ class LedgerEvent {
     this.transaction,
     this.deleted = false,
     this.budgetMinor,
+    this.openingBalanceMinor,
     this.expenseCategories,
   });
 
@@ -79,6 +80,7 @@ class LedgerEvent {
   final FinanceTransaction? transaction;
   final bool deleted;
   final int? budgetMinor;
+  final int? openingBalanceMinor;
   final List<String>? expenseCategories;
 
   Map<String, Object?> toJson() => {
@@ -89,6 +91,7 @@ class LedgerEvent {
     'transactionDate': _dayKey(transactionDate),
     'deleted': deleted,
     if (budgetMinor != null) 'budgetMinor': budgetMinor,
+    if (openingBalanceMinor != null) 'openingBalanceMinor': openingBalanceMinor,
     if (expenseCategories != null) 'expenseCategories': expenseCategories,
     if (transaction != null) 'transaction': transaction!.toJson(),
   };
@@ -108,6 +111,7 @@ class LedgerEvent {
           ),
     deleted: json['deleted'] as bool? ?? false,
     budgetMinor: json['budgetMinor'] as int?,
+    openingBalanceMinor: json['openingBalanceMinor'] as int?,
     expenseCategories: (json['expenseCategories'] as List?)
         ?.whereType<String>()
         .toList(),
@@ -123,6 +127,7 @@ class FinanceStore {
   late String deviceId;
   String? _syncFolder;
   int monthlyBudgetMinor = 0;
+  int monthlyOpeningBalanceMinor = 0;
   ThemeMode themeMode = ThemeMode.system;
   int accentColorValue = 0xFF183A35;
   List<String> expenseCategories = [
@@ -153,6 +158,8 @@ class FinanceStore {
         deviceId = settings['deviceId'] as String? ?? _newId();
         _syncFolder = settings['syncFolder'] as String?;
         monthlyBudgetMinor = settings['monthlyBudgetMinor'] as int? ?? 0;
+        monthlyOpeningBalanceMinor =
+            settings['monthlyOpeningBalanceMinor'] as int? ?? 0;
         themeMode = ThemeMode.values.firstWhere(
           (mode) => mode.name == settings['themeMode'],
           orElse: () => ThemeMode.system,
@@ -201,6 +208,7 @@ class FinanceStore {
         'deviceId': deviceId,
         'syncFolder': _syncFolder,
         'monthlyBudgetMinor': monthlyBudgetMinor,
+        'monthlyOpeningBalanceMinor': monthlyOpeningBalanceMinor,
         'themeMode': themeMode.name,
         'accentColorValue': accentColorValue,
         'expenseCategories': expenseCategories,
@@ -217,6 +225,20 @@ class FinanceStore {
       transactionId: 'budget:${_monthKey(selectedMonth)}',
       transactionDate: DateTime(selectedMonth.year, selectedMonth.month),
       budgetMinor: amountMinor,
+    );
+  }
+
+  Future<void> setMonthlyOpeningBalance(
+    int amountMinor, {
+    DateTime? month,
+  }) async {
+    monthlyOpeningBalanceMinor = amountMinor;
+    final selectedMonth = month ?? DateTime.now();
+    await _writeSettings();
+    await _appendEvent(
+      transactionId: 'opening-balance:${_monthKey(selectedMonth)}',
+      transactionDate: DateTime(selectedMonth.year, selectedMonth.month),
+      openingBalanceMinor: amountMinor,
     );
   }
 
@@ -276,6 +298,7 @@ class FinanceStore {
     FinanceTransaction? transaction,
     bool deleted = false,
     int? budgetMinor,
+    int? openingBalanceMinor,
     List<String>? expenseCategories,
   }) async {
     final event = LedgerEvent(
@@ -287,6 +310,7 @@ class FinanceStore {
       transaction: transaction,
       deleted: deleted,
       budgetMinor: budgetMinor,
+      openingBalanceMinor: openingBalanceMinor,
       expenseCategories: expenseCategories,
     );
     await _appendLocal(event);
@@ -309,6 +333,7 @@ class FinanceStore {
   Future<List<FinanceTransaction>> loadTransactions({
     DateTime? month,
     bool sync = true,
+    bool updateBudget = true,
   }) async {
     final selectedMonth = month ?? DateTime.now();
     if (sync) {
@@ -319,13 +344,21 @@ class FinanceStore {
       }
     }
     final events = await _readLocalEvents(selectedMonth);
-    final budgetEvents =
-        events.where((event) => event.budgetMinor != null).toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    monthlyBudgetMinor = budgetEvents.isEmpty
-        ? 0
-        : budgetEvents.last.budgetMinor!;
-    await _writeSettings();
+    if (updateBudget) {
+      final budgetEvents =
+          events.where((event) => event.budgetMinor != null).toList()
+            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      monthlyBudgetMinor = budgetEvents.isEmpty
+          ? 0
+          : budgetEvents.last.budgetMinor!;
+      final openingEvents =
+          events.where((event) => event.openingBalanceMinor != null).toList()
+            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      monthlyOpeningBalanceMinor = openingEvents.isEmpty
+          ? 0
+          : openingEvents.last.openingBalanceMinor!;
+      await _writeSettings();
+    }
     final latest = <String, LedgerEvent>{};
     for (final event in events) {
       final previous = latest[event.transactionId];

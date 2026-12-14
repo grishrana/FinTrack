@@ -26,6 +26,10 @@ Inferred: track personal income, spending, and balances quickly, with data avail
 - Transactions support cash and online payment methods, and the app reports each method's monthly net flow.
 - Monthly budgets and lent/borrowed credit records are supported; budgets use the shared event log and sync with transactions.
 - Transactions can be reviewed in list or spreadsheet-style sheet view.
+- Users can export the selected month or year of transactions as CSV.
+- Daily summaries show starting and ending money, carrying each day's closing balance forward from the opening balance set for that month.
+- In sheet view, checkboxes select rows for edit/delete actions; tapping a row opens editing.
+- Transaction and credit lists can be filtered by category/person and payment mode.
 - Appearance supports system, light, and dark modes.
 - Users can choose an accent color and add expense categories; category lists sync through Syncthing while appearance remains device-specific.
 - NPR is the default currency.
