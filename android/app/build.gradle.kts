@@ -10,10 +10,19 @@ val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 val releaseKeystore = releaseStorePath?.let(::file)
-val hasReleaseSigning = !releaseStorePassword.isNullOrBlank() &&
+val hasAnyReleaseSigning = !releaseStorePath.isNullOrBlank() ||
+    !releaseStorePassword.isNullOrBlank() ||
+    !releaseKeyAlias.isNullOrBlank() ||
+    !releaseKeyPassword.isNullOrBlank()
+val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank() &&
     releaseKeystore?.isFile == true
+
+if (hasAnyReleaseSigning && !hasReleaseSigning) {
+    error("Android release signing is partially configured. Set a valid keystore path and all Android signing environment variables.")
+}
 
 android {
     namespace = "com.example.fintrack"
@@ -56,6 +65,12 @@ android {
             // Local and CI branch builds remain convenient. The release workflow
             // validates that tagged builds have production signing credentials.
             signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
