@@ -18,7 +18,7 @@ The Android wrapper is in `android/`; the Windows and Linux runners are in their
 
 ## Download builds from GitHub
 
-The `.github/workflows/build-and-release.yml` workflow builds Android, Linux, and Windows packages on pushes to `main`, pull requests to `main`, and manual runs. Each workflow run exposes downloadable build artifacts for 30 days.
+The `.github/workflows/build-and-release.yml` workflow builds Android and Linux packages on pushes to `main`, pull requests to `main`, and manual runs. Each workflow run exposes downloadable build artifacts for 30 days. Windows builds remain available locally using the commands above.
 
 To publish permanent downloads, push a version tag, for example:
 
@@ -27,7 +27,7 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-After the three builds succeed, GitHub creates a Release with the Android APK, Linux `.tar.gz`, and Windows `.zip` attached. On Linux, extract the archive and run `bundle/fintrack`; on Windows, extract the zip and run `fintrack.exe`; on Android, install the APK.
+After both builds succeed, GitHub creates a Release with the Android APK and Linux `.tar.gz` attached. On Linux, extract the archive and run `bundle/fintrack`; on Android, install the APK.
 
 ### Android release signing
 
@@ -54,13 +54,30 @@ Previously published APKs from this workflow used Android's debug key. A product
 
 ## Set up free device sync
 
-1. Install Syncthing on your Linux and Windows devices. On Android, use a maintained Syncthing-compatible client; the original Android wrapper is archived, and the community [Syncthing-Fork project](https://github.com/researchxxl/syncthing-android) is one current option.
-2. Share the same folder between your devices in Syncthing. Syncthing requires each device to know about the others and the folder to be shared with them; see its [Getting Started guide](https://docs.syncthing.net/intro/getting-started.html).
-3. Open FinTrack on each device, go to Settings, and choose that local shared folder.
+Syncthing transfers files directly between your devices when possible, with no FinTrack account or hosting subscription. You need to install and connect Syncthing separately from FinTrack on every device.
 
-FinTrack adds `FinTrack/events/` within the folder. Each device writes its own monthly append-only event files, which keeps simultaneous additions from overwriting one another. The app refreshes the selected month at launch, when returning to the foreground, every 30 seconds while open, and when you tap Refresh. Syncthing transfers files between its devices independently of FinTrack.
+### 1. Install Syncthing
 
-Transactions are also cached in the app's private storage so they remain available offline. Shared files are readable JSON lines; protect the folder using your device account and Syncthing settings. Syncthing is a sync mechanism, not a separate backup, so keep an independent backup if you need recovery from accidental edits or deletions.
+- **Linux:** Install Syncthing from your distribution or the [official downloads page](https://syncthing.net/downloads/), then start it and open its web interface.
+- **Windows:** Download Syncthing from the [official downloads page](https://syncthing.net/downloads/), start it, and open the web interface.
+- **Android:** Install [Syncthing-Fork from F-Droid](https://f-droid.org/packages/com.github.catfriend1.syncthingfork/) or its [GitHub releases](https://github.com/researchxxl/syncthing-android/releases). The original Syncthing Android app is discontinued.
+
+### 2. Connect your devices and share a folder
+
+1. Start Syncthing on each device. In Syncthing, add the other devices using their device IDs or QR codes, then accept the connection prompts. Each device must approve the pairing. Follow the official [Getting Started guide](https://docs.syncthing.net/intro/getting-started.html) if the device-pairing screens differ in your client.
+2. Create a folder for FinTrack data on one device, for example `FinTrack Sync`. In that folder's **Sharing** settings, select every paired device you want to sync with and save.
+3. Accept the shared-folder prompt on each other device and choose a local destination. Keep the folder shared and set to **Send & Receive** on every device where you will use FinTrack. The local paths can differ; Syncthing connects the folder contents across devices.
+4. Wait until Syncthing reports the folder is up to date on each device.
+
+### 3. Select the folder in FinTrack
+
+On each device, open FinTrack **Settings → Free device sync → Choose Syncthing folder**. Select the local root of the Syncthing folder you just shared (for example, `FinTrack Sync`). Do not select a `FinTrack` or `events` subfolder; FinTrack creates and manages those inside the selected folder. On Android, grant FinTrack access to the folder in the system folder picker.
+
+To verify setup, add a test expense on one device, wait for Syncthing to finish, then open FinTrack on another device and use **Refresh shared folder** from Settings if the expense has not appeared. FinTrack also refreshes at launch, when returning to the foreground, and every 30 seconds while open.
+
+FinTrack stores data under `FinTrack/events/` within the shared folder. Each device writes to its own monthly append-only event files, which helps preserve simultaneous additions. Keep the same shared folder selected in FinTrack on every device.
+
+Transactions are also cached in the app's private storage, so they remain available offline if Syncthing is temporarily stopped. Shared files are readable JSON lines; protect the folder with your device account and Syncthing sharing settings. Syncthing synchronizes changes but is not a separate backup, so keep an independent backup if you need recovery from accidental edits or deletions.
 
 ## Features
 
