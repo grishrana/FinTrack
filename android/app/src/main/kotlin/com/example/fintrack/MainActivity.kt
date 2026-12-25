@@ -22,6 +22,10 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "pickFolder" -> pickFolder(result)
+                    "prepareSyncFolder" -> runStorageTask(result) {
+                        prepareSyncFolder(requireString(call, "folderUri"))
+                        null
+                    }
                     "readLogs" -> runStorageTask(result) {
                         readLogs(
                             requireString(call, "folderUri"),
@@ -104,6 +108,15 @@ class MainActivity : FlutterActivity() {
         contentResolver.openOutputStream(file, "wa")?.use { output ->
             output.write(line.toByteArray(Charsets.UTF_8))
         } ?: throw FileNotFoundException("Could not open the transaction log.")
+    }
+
+    private fun prepareSyncFolder(folderUriString: String) {
+        val treeUri = Uri.parse(folderUriString)
+        val root = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri,
+            DocumentsContract.getTreeDocumentId(treeUri)
+        )
+        ensureDirectories(treeUri, root, listOf("FinTrack", "events"))
     }
 
     private fun readLogs(folderUriString: String, fileName: String): Map<String, String> {

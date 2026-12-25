@@ -387,7 +387,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
       await _reload();
       if (_store.syncConfigured) {
         _showMessage(
-          'Folder selected. Syncthing will transfer changes between devices.',
+          'FinTrack folder created. Syncthing will transfer changes between devices.',
         );
       }
     } catch (_) {
@@ -1996,8 +1996,8 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                     const SizedBox(height: 15),
                     Text(
                       configured
-                          ? 'FinTrack stores a small event log in the selected folder. Syncthing can share it with your other devices; this app does not use a paid cloud service.'
-                          : 'Install Syncthing on your devices, share the same folder between them, then select that folder here. Your tracker works locally even before sync is set up.',
+                          ? 'FinTrack keeps its event log in a FinTrack folder inside this location. Syncthing can share it with your other devices; this app does not use a paid cloud service.'
+                          : 'Install Syncthing on your devices and share a folder between them. Choose that folder here and FinTrack will create its own FinTrack folder inside it. Your tracker works locally before sync is set up.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         height: 1.45,
                         color: _muted,

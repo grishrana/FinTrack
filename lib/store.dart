@@ -184,15 +184,26 @@ class FinanceStore {
   String get _localEventsPath => _join(_baseDirectory.path, 'events');
 
   Future<void> chooseSyncFolder() async {
+    String? selected;
     if (Platform.isAndroid) {
-      final selected = await _folderChannel.invokeMethod<String>('pickFolder');
-      if (selected == null) return;
-      _syncFolder = selected;
+      selected = await _folderChannel.invokeMethod<String>('pickFolder');
     } else {
-      final selected = await FilePicker.getDirectoryPath();
-      if (selected == null) return;
-      _syncFolder = selected;
+      selected = await FilePicker.getDirectoryPath();
     }
+    final selectedFolder = selected;
+    if (selectedFolder == null) return;
+
+    if (Platform.isAndroid) {
+      await _folderChannel.invokeMethod<void>('prepareSyncFolder', {
+        'folderUri': selectedFolder,
+      });
+    } else {
+      await Directory(
+        _join(selectedFolder, 'FinTrack', 'events'),
+      ).create(recursive: true);
+    }
+
+    _syncFolder = selectedFolder;
     await _writeSettings();
     await syncNow();
   }
