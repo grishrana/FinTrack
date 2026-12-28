@@ -90,6 +90,8 @@ Transactions are also cached in the app's private storage, so they remain availa
 - Select sheet rows with checkboxes for bulk deletion or single-row editing; tapping the rest of a row edits it
 - Monthly income, spending, net, and category summaries
 - Daily income, expense, net expense, starting balance, and ending balance with a per-month opening balance
+- Current and best streaks for consecutive days with at least one expense, plus a seven-day check-in view
+- Optional daily expense reminder (8:00 PM by default) with a user-selected time; Android can notify while closed, while desktop reminders run when FinTrack is open
 - Monthly spending budgets synced through the shared event log
 - Add custom expense categories; category lists sync through the shared event log
 - Credit tracking for money lent and borrowed, including a person/source

@@ -130,6 +130,10 @@ class FinanceStore {
   int monthlyOpeningBalanceMinor = 0;
   ThemeMode themeMode = ThemeMode.system;
   int accentColorValue = 0xFF183A35;
+  bool dailyReminderEnabled = false;
+  int dailyReminderHour = 20;
+  int dailyReminderMinute = 0;
+  String? lastDailyReminderDate;
   List<String> expenseCategories = [
     'Food',
     'Transport',
@@ -165,6 +169,11 @@ class FinanceStore {
           orElse: () => ThemeMode.system,
         );
         accentColorValue = settings['accentColorValue'] as int? ?? 0xFF183A35;
+        dailyReminderEnabled =
+            settings['dailyReminderEnabled'] as bool? ?? false;
+        dailyReminderHour = settings['dailyReminderHour'] as int? ?? 20;
+        dailyReminderMinute = settings['dailyReminderMinute'] as int? ?? 0;
+        lastDailyReminderDate = settings['lastDailyReminderDate'] as String?;
         final savedCategories = settings['expenseCategories'];
         if (savedCategories is List) {
           expenseCategories = savedCategories.whereType<String>().toList();
@@ -222,6 +231,10 @@ class FinanceStore {
         'monthlyOpeningBalanceMinor': monthlyOpeningBalanceMinor,
         'themeMode': themeMode.name,
         'accentColorValue': accentColorValue,
+        'dailyReminderEnabled': dailyReminderEnabled,
+        'dailyReminderHour': dailyReminderHour,
+        'dailyReminderMinute': dailyReminderMinute,
+        'lastDailyReminderDate': lastDailyReminderDate,
         'expenseCategories': expenseCategories,
       }),
       flush: true,
@@ -260,6 +273,22 @@ class FinanceStore {
 
   Future<void> setAccentColor(int value) async {
     accentColorValue = value;
+    await _writeSettings();
+  }
+
+  Future<void> setDailyReminder({
+    required bool enabled,
+    int? hour,
+    int? minute,
+  }) async {
+    dailyReminderEnabled = enabled;
+    if (hour != null) dailyReminderHour = hour;
+    if (minute != null) dailyReminderMinute = minute;
+    await _writeSettings();
+  }
+
+  Future<void> markDailyReminderShown(DateTime date) async {
+    lastDailyReminderDate = _dayKey(date);
     await _writeSettings();
   }
 
@@ -387,6 +416,50 @@ class FinanceStore {
       });
   }
 
+  Future<Set<DateTime>> loadExpenseDays() async {
+    final events = await _readAllEventFiles(Directory(_localEventsPath));
+    final folder = _syncFolder;
+    if (folder != null) {
+      if (Platform.isAndroid) {
+        final logs =
+            await _folderChannel.invokeMapMethod<String, String>(
+              'readAllLogs',
+              {'folderUri': folder},
+            ) ??
+            const <String, String>{};
+        events.addAll(
+          logs.values.expand((contents) => _parseLines(contents.split('\n'))),
+        );
+      } else {
+        events.addAll(
+          await _readAllEventFiles(
+            Directory(_join(folder, 'FinTrack', 'events')),
+          ),
+        );
+      }
+    }
+
+    final latest = <String, LedgerEvent>{};
+    for (final event in events) {
+      final previous = latest[event.transactionId];
+      if (previous == null || _isLater(event, previous)) {
+        latest[event.transactionId] = event;
+      }
+    }
+
+    return latest.values
+        .where(
+          (event) =>
+              !event.deleted &&
+              event.transaction?.kind == TransactionKind.expense,
+        )
+        .map((event) {
+          final date = event.transaction!.date;
+          return DateTime(date.year, date.month, date.day);
+        })
+        .toSet();
+  }
+
   Future<List<String>> loadFrequentNotes({int limit = 8}) async {
     final latest = <String, LedgerEvent>{};
     final root = Directory(_localEventsPath);
@@ -476,6 +549,19 @@ class FinanceStore {
         if (await file.exists()) {
           result.addAll(_parseLines(await file.readAsLines()));
         }
+      }
+    }
+    return result;
+  }
+
+  Future<List<LedgerEvent>> _readAllEventFiles(Directory root) async {
+    if (!await root.exists()) return [];
+    final result = <LedgerEvent>[];
+    await for (final device in root.list(followLinks: false)) {
+      if (device is! Directory) continue;
+      await for (final file in device.list(followLinks: false)) {
+        if (file is! File || !file.path.endsWith('.jsonl')) continue;
+        result.addAll(_parseLines(await file.readAsLines()));
       }
     }
     return result;

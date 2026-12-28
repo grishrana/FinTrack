@@ -32,6 +32,9 @@ class MainActivity : FlutterActivity() {
                             safeName(requireString(call, "fileName"))
                         )
                     }
+                    "readAllLogs" -> runStorageTask(result) {
+                        readAllLogs(requireString(call, "folderUri"))
+                    }
                     "appendEvent" -> runStorageTask(result) {
                         appendEvent(call)
                         null
@@ -135,6 +138,31 @@ class MainActivity : FlutterActivity() {
                 it.readText()
             } ?: continue
             logs["$fileName@${displayName(treeUri, deviceDirectory)}"] = contents
+        }
+        return logs
+    }
+
+    private fun readAllLogs(folderUriString: String): Map<String, String> {
+        val treeUri = Uri.parse(folderUriString)
+        val root = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri,
+            DocumentsContract.getTreeDocumentId(treeUri)
+        )
+        val appDirectory = findChild(treeUri, root, "FinTrack") ?: return emptyMap()
+        val eventDirectory = findChild(treeUri, appDirectory, "events") ?: return emptyMap()
+        val logs = linkedMapOf<String, String>()
+
+        for (deviceDirectory in children(treeUri, eventDirectory)) {
+            val deviceName = displayName(treeUri, deviceDirectory) ?: continue
+            for (file in children(treeUri, deviceDirectory)) {
+                val fileName = displayName(treeUri, file) ?: continue
+                if (!fileName.endsWith(".jsonl")) continue
+                val contents = contentResolver.openInputStream(file)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: continue
+                logs["$deviceName@$fileName"] = contents
+            }
         }
         return logs
     }
