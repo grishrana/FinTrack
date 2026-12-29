@@ -2137,6 +2137,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
+                      fontSize: 15,
                     ),
                   ),
                 ),
@@ -2144,7 +2145,10 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                   '${transaction.kind == TransactionKind.income || transaction.kind == TransactionKind.lent ? '+' : '−'}${formatNpr(transaction.amountMinor)}',
                   style: Theme.of(
                     context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
                 ),
               ],
             ),
@@ -2172,10 +2176,17 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
           label.toUpperCase(),
           style: Theme.of(
             context,
-          ).textTheme.labelSmall?.copyWith(color: _muted, letterSpacing: .5),
+          ).textTheme.labelSmall?.copyWith(
+            color: _muted,
+            letterSpacing: .5,
+            fontSize: 12,
+          ),
         ),
         const SizedBox(height: 2),
-        Text(value, style: Theme.of(context).textTheme.bodyMedium),
+        Text(
+          value,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 15),
+        ),
       ],
     ),
   );
