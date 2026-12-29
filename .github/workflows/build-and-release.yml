@@ -113,11 +113,16 @@ jobs:
       - name: Package Linux download
         run: tar -czf FinTrack-linux-x64.tar.gz -C build/linux/x64/release bundle
 
+      - name: Prepare Linux installer download
+        run: cp scripts/install-linux.sh FinTrack-install-linux.sh
+
       - name: Upload Linux download
         uses: actions/upload-artifact@v4
         with:
           name: FinTrack-linux
-          path: FinTrack-linux-x64.tar.gz
+          path: |
+            FinTrack-linux-x64.tar.gz
+            FinTrack-install-linux.sh
           if-no-files-found: error
           retention-days: 30
 

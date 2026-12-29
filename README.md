@@ -29,6 +29,18 @@ git push origin v1.0.1
 
 After both builds succeed, GitHub creates a Release with the Android APK and Linux `.tar.gz` attached. On Linux, extract the archive and run `bundle/fintrack`; on Android, install the APK.
 
+### Install FinTrack on Linux
+
+The release also includes an installer script. On a Linux desktop, run:
+
+```sh
+curl -fsSL https://github.com/Nascent-Global/FinTrack/releases/latest/download/FinTrack-install-linux.sh | bash
+```
+
+The script downloads the latest Linux release, installs it under `~/.local/opt/fintrack`, and creates `fintrack.desktop` in `${XDG_DATA_HOME:-~/.local/share}/applications` with the FinTrack icon. FinTrack will appear in the desktop's application menu. It installs for the current user and does not need administrator privileges. If your system does not have `curl`, download `FinTrack-install-linux.sh` from the GitHub Release and run it with `bash`.
+
+FinTrack's Linux build uses GTK 3. If the installer reports missing runtime libraries, install the corresponding GTK/runtime packages through your distribution's package manager, then launch FinTrack from the menu.
+
 ### Android release signing
 
 Android only allows an APK to update an installed app when the package name and signing certificate match. FinTrack's package name is `com.example.fintrack`; keep it and the upload keystore stable for every release. The Android tag workflow requires a production keystore and fails before building if any signing secret is missing. Builds from branches and pull requests use the debug key and are for testing.
