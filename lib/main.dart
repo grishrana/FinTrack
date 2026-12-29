@@ -38,10 +38,13 @@ class FinTrackApp extends StatelessWidget {
       listenable: Listenable.merge([_appThemeMode, _appAccentColor]),
       builder: (context, _) {
         final accent = _appAccentColor.value;
+        // Keep the canvas visibly lighter than the accent while letting the
+        // selected hue subtly carry through the app background.
+        final lightCanvas = Color.lerp(_paper, accent, .055)!;
         final light = ColorScheme.fromSeed(
           seedColor: accent,
           brightness: Brightness.light,
-          surface: _paper,
+          surface: lightCanvas,
           primary: accent,
           secondary: const Color(0xFF7B9B89),
           error: _vermilion,
@@ -60,9 +63,9 @@ class FinTrackApp extends StatelessWidget {
           theme: ThemeData(
             useMaterial3: true,
             colorScheme: light,
-            scaffoldBackgroundColor: _paper,
-            appBarTheme: const AppBarTheme(
-              backgroundColor: _paper,
+            scaffoldBackgroundColor: lightCanvas,
+            appBarTheme: AppBarTheme(
+              backgroundColor: lightCanvas,
               foregroundColor: _ink,
               centerTitle: false,
               surfaceTintColor: Colors.transparent,
@@ -346,6 +349,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
     FinanceTransaction? current,
     TransactionKind initialKind = TransactionKind.expense,
   }) async {
+    final isDesktop = MediaQuery.sizeOf(context).width >= 1100;
     final value = await showDialog<FinanceTransaction>(
       context: context,
       builder: (context) => Dialog(
@@ -354,7 +358,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 460,
+            maxWidth: isDesktop ? 640 : 460,
             maxHeight: MediaQuery.sizeOf(context).height * .88,
           ),
           child: TransactionForm(
@@ -3166,7 +3170,9 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
               borderRadius: BorderRadius.circular(22),
             ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width >= 1100 ? 480 : 360,
+              ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
                 child: Column(
