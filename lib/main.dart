@@ -17,6 +17,10 @@ const _paper = Color(0xFFFAF8F1);
 const _vermilion = Color(0xFFD8573F);
 const _ink = Color(0xFF182320);
 const _muted = Color(0xFF65736E);
+const _allCategoryMenuValue = '\u0000all_categories';
+
+enum _PaymentFilterChoice { all, cash, online }
+
 final ValueNotifier<ThemeMode> _appThemeMode = ValueNotifier(ThemeMode.system);
 final ValueNotifier<Color> _appAccentColor = ValueNotifier(_evergreen);
 
@@ -629,7 +633,6 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   _desktopSidebar(),
-                  const VerticalDivider(width: 1),
                   Expanded(
                     child: Column(
                       children: [
@@ -672,7 +675,6 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
-                const VerticalDivider(width: 1),
                 Expanded(child: _animatedPage(pages)),
               ],
             )
@@ -1317,35 +1319,47 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
         ),
       );
       final isPersonFilter = categoryLabel != 'Category';
-      final categoryMenu = PopupMenuButton<String?>(
+      final categoryMenu = PopupMenuButton<String>(
         tooltip: categoryLabel,
-        initialValue: categoryValue,
-        onSelected: onCategoryChanged,
+        initialValue: categoryValue ?? _allCategoryMenuValue,
+        onSelected: (value) =>
+            onCategoryChanged(value == _allCategoryMenuValue ? null : value),
         child: const SizedBox.expand(),
         itemBuilder: (context) => [
-          PopupMenuItem<String?>(
-            value: null,
+          PopupMenuItem<String>(
+            value: _allCategoryMenuValue,
             child: Text(
               isPersonFilter ? 'All people / sources' : 'All categories',
             ),
           ),
           for (final category in categories)
-            PopupMenuItem<String?>(value: category, child: Text(category)),
+            PopupMenuItem<String>(value: category, child: Text(category)),
         ],
       );
-      final paymentMenu = PopupMenuButton<PaymentMethod?>(
+      final paymentMenu = PopupMenuButton<_PaymentFilterChoice>(
         tooltip: 'Payment mode',
-        initialValue: paymentValue,
-        onSelected: onPaymentChanged,
+        initialValue: switch (paymentValue) {
+          null => _PaymentFilterChoice.all,
+          PaymentMethod.cash => _PaymentFilterChoice.cash,
+          PaymentMethod.online => _PaymentFilterChoice.online,
+        },
+        onSelected: (value) => onPaymentChanged(switch (value) {
+          _PaymentFilterChoice.all => null,
+          _PaymentFilterChoice.cash => PaymentMethod.cash,
+          _PaymentFilterChoice.online => PaymentMethod.online,
+        }),
         child: const SizedBox.expand(),
         itemBuilder: (context) => const [
-          PopupMenuItem<PaymentMethod?>(value: null, child: Text('All modes')),
-          PopupMenuItem<PaymentMethod?>(
-            value: PaymentMethod.cash,
+          PopupMenuItem<_PaymentFilterChoice>(
+            value: _PaymentFilterChoice.all,
+            child: Text('All modes'),
+          ),
+          PopupMenuItem<_PaymentFilterChoice>(
+            value: _PaymentFilterChoice.cash,
             child: Text('Cash'),
           ),
-          PopupMenuItem<PaymentMethod?>(
-            value: PaymentMethod.online,
+          PopupMenuItem<_PaymentFilterChoice>(
+            value: _PaymentFilterChoice.online,
             child: Text('Online'),
           ),
         ],
