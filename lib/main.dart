@@ -3687,7 +3687,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                     const SizedBox(height: 15),
                     Text(
                       configured
-                          ? 'FinTrack keeps its event log in a FinTrack folder inside this location. Syncthing can share it with your other devices; this app does not use a paid cloud service.'
+                          ? 'FinTrack keeps one transaction.jsonl file in a FinTrack folder inside this location. Syncthing can share it with your other devices; this app does not use a paid cloud service.'
                           : 'Install Syncthing on your devices and share a folder between them. Choose that folder here and FinTrack will create its own FinTrack folder inside it. Your tracker works locally before sync is set up.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         height: 1.45,
@@ -3748,7 +3748,7 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Transactions are stored as readable files in app storage and the folder you choose. Protect that folder with your device account and Syncthing settings.',
+                            'Transactions are stored in app storage and in one readable transaction.jsonl file in the folder you choose. Protect that folder with your device account and Syncthing settings.',
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(height: 1.45, color: _muted),
                           ),

@@ -91,22 +91,14 @@ class MainActivity : FlutterActivity() {
 
     private fun appendEvent(call: MethodCall) {
         val folderUri = Uri.parse(requireString(call, "folderUri"))
-        val deviceId = safeName(requireString(call, "deviceId"))
-        val fileName = safeName(requireString(call, "fileName"))
         val line = requireString(call, "line")
         val root = DocumentsContract.buildDocumentUriUsingTree(
             folderUri,
             DocumentsContract.getTreeDocumentId(folderUri)
         )
-        val eventDirectory = ensureDirectories(folderUri, root, listOf("FinTrack", "events", deviceId))
-        val file = findChild(folderUri, eventDirectory, fileName)
-            ?: DocumentsContract.createDocument(
-                contentResolver,
-                eventDirectory,
-                "text/plain",
-                fileName
-            )
-            ?: throw FileNotFoundException("Could not create the transaction log.")
+        val appDirectory = ensureDirectories(folderUri, root, listOf("FinTrack"))
+        val file = findChild(folderUri, appDirectory, "transaction.jsonl")
+            ?: createTransactionFile(folderUri, appDirectory)
 
         contentResolver.openOutputStream(file, "wa")?.use { output ->
             output.write(line.toByteArray(Charsets.UTF_8))
@@ -119,7 +111,33 @@ class MainActivity : FlutterActivity() {
             treeUri,
             DocumentsContract.getTreeDocumentId(treeUri)
         )
-        ensureDirectories(treeUri, root, listOf("FinTrack", "events"))
+        val appDirectory = ensureDirectories(treeUri, root, listOf("FinTrack"))
+        if (findChild(treeUri, appDirectory, "transaction.jsonl") == null) {
+            createTransactionFile(treeUri, appDirectory)
+        }
+    }
+
+    private fun createTransactionFile(treeUri: Uri, appDirectory: Uri): Uri {
+        val requestedName = "transaction.jsonl"
+        val created = DocumentsContract.createDocument(
+            contentResolver,
+            appDirectory,
+            "application/octet-stream",
+            requestedName
+        ) ?: throw FileNotFoundException("Could not create the transaction log.")
+        if (displayName(treeUri, created) == requestedName) return created
+
+        val renamed = DocumentsContract.renameDocument(
+            contentResolver,
+            created,
+            requestedName
+        )
+        if (renamed != null && displayName(treeUri, renamed) == requestedName) {
+            return renamed
+        }
+        throw FileNotFoundException(
+            "The selected folder provider could not keep the exact transaction.jsonl file name."
+        )
     }
 
     private fun readLogs(folderUriString: String, fileName: String): Map<String, String> {
@@ -129,15 +147,21 @@ class MainActivity : FlutterActivity() {
             DocumentsContract.getTreeDocumentId(treeUri)
         )
         val appDirectory = findChild(treeUri, root, "FinTrack") ?: return emptyMap()
-        val eventDirectory = findChild(treeUri, appDirectory, "events") ?: return emptyMap()
         val logs = linkedMapOf<String, String>()
 
+        findChild(treeUri, appDirectory, "transaction.jsonl")?.let { file ->
+            readFileText(file)?.let { logs["transaction.jsonl@shared"] = it }
+        }
+
+        val eventDirectory = findChild(treeUri, appDirectory, "events") ?: return logs
+
         for (deviceDirectory in children(treeUri, eventDirectory)) {
-            val file = findChild(treeUri, deviceDirectory, fileName) ?: continue
-            val contents = contentResolver.openInputStream(file)?.bufferedReader(Charsets.UTF_8)?.use {
-                it.readText()
-            } ?: continue
-            logs["$fileName@${displayName(treeUri, deviceDirectory)}"] = contents
+            for (candidateName in listOf(fileName, "$fileName.txt")) {
+                val file = findChild(treeUri, deviceDirectory, candidateName) ?: continue
+                val contents = readFileText(file) ?: continue
+                val actualName = displayName(treeUri, file) ?: candidateName
+                logs["$actualName@${displayName(treeUri, deviceDirectory)}"] = contents
+            }
         }
         return logs
     }
@@ -149,23 +173,29 @@ class MainActivity : FlutterActivity() {
             DocumentsContract.getTreeDocumentId(treeUri)
         )
         val appDirectory = findChild(treeUri, root, "FinTrack") ?: return emptyMap()
-        val eventDirectory = findChild(treeUri, appDirectory, "events") ?: return emptyMap()
         val logs = linkedMapOf<String, String>()
+
+        findChild(treeUri, appDirectory, "transaction.jsonl")?.let { file ->
+            readFileText(file)?.let { logs["transaction.jsonl@shared"] = it }
+        }
+
+        val eventDirectory = findChild(treeUri, appDirectory, "events") ?: return logs
 
         for (deviceDirectory in children(treeUri, eventDirectory)) {
             val deviceName = displayName(treeUri, deviceDirectory) ?: continue
             for (file in children(treeUri, deviceDirectory)) {
                 val fileName = displayName(treeUri, file) ?: continue
-                if (!fileName.endsWith(".jsonl")) continue
-                val contents = contentResolver.openInputStream(file)
-                    ?.bufferedReader(Charsets.UTF_8)
-                    ?.use { it.readText() }
-                    ?: continue
+                if (!fileName.endsWith(".jsonl") && !fileName.endsWith(".jsonl.txt")) continue
+                val contents = readFileText(file) ?: continue
                 logs["$deviceName@$fileName"] = contents
             }
         }
         return logs
     }
+
+    private fun readFileText(file: Uri): String? = contentResolver.openInputStream(file)
+        ?.bufferedReader(Charsets.UTF_8)
+        ?.use { it.readText() }
 
     private fun ensureDirectories(treeUri: Uri, root: Uri, names: List<String>): Uri {
         var current = root

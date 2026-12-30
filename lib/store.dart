@@ -126,6 +126,7 @@ class FinanceStore {
   late Directory _baseDirectory;
   late String deviceId;
   String? _syncFolder;
+  bool _sharedLogMigrationComplete = false;
   int monthlyBudgetMinor = 0;
   int monthlyOpeningBalanceMinor = 0;
   ThemeMode themeMode = ThemeMode.system;
@@ -161,6 +162,8 @@ class FinanceStore {
                 as Map<String, dynamic>;
         deviceId = settings['deviceId'] as String? ?? _newId();
         _syncFolder = settings['syncFolder'] as String?;
+        _sharedLogMigrationComplete =
+            settings['sharedLogMigrationComplete'] as bool? ?? false;
         monthlyBudgetMinor = settings['monthlyBudgetMinor'] as int? ?? 0;
         monthlyOpeningBalanceMinor =
             settings['monthlyOpeningBalanceMinor'] as int? ?? 0;
@@ -207,12 +210,15 @@ class FinanceStore {
         'folderUri': selectedFolder,
       });
     } else {
-      await Directory(
-        _join(selectedFolder, 'FinTrack', 'events'),
+      final appFolder = Directory(_join(selectedFolder, 'FinTrack'));
+      await appFolder.create(recursive: true);
+      await File(
+        _join(appFolder.path, 'transaction.jsonl'),
       ).create(recursive: true);
     }
 
     _syncFolder = selectedFolder;
+    _sharedLogMigrationComplete = false;
     await _writeSettings();
     await syncNow();
   }
@@ -227,6 +233,7 @@ class FinanceStore {
       jsonEncode({
         'deviceId': deviceId,
         'syncFolder': _syncFolder,
+        'sharedLogMigrationComplete': _sharedLogMigrationComplete,
         'monthlyBudgetMinor': monthlyBudgetMinor,
         'monthlyOpeningBalanceMinor': monthlyOpeningBalanceMinor,
         'themeMode': themeMode.name,
@@ -420,23 +427,7 @@ class FinanceStore {
     final events = await _readAllEventFiles(Directory(_localEventsPath));
     final folder = _syncFolder;
     if (folder != null) {
-      if (Platform.isAndroid) {
-        final logs =
-            await _folderChannel.invokeMapMethod<String, String>(
-              'readAllLogs',
-              {'folderUri': folder},
-            ) ??
-            const <String, String>{};
-        events.addAll(
-          logs.values.expand((contents) => _parseLines(contents.split('\n'))),
-        );
-      } else {
-        events.addAll(
-          await _readAllEventFiles(
-            Directory(_join(folder, 'FinTrack', 'events')),
-          ),
-        );
-      }
+      events.addAll(await _readAllRemoteEvents());
     }
 
     final latest = <String, LedgerEvent>{};
@@ -507,6 +498,11 @@ class FinanceStore {
     if (_syncFolder == null) return;
     final selectedMonth = month ?? DateTime.now();
     try {
+      if (!_sharedLogMigrationComplete) {
+        await _migrateToSharedTransactionFile();
+        _sharedLogMigrationComplete = true;
+        await _writeSettings();
+      }
       final remote = await _readRemoteEvents(selectedMonth);
       final local = await _readLocalEvents(selectedMonth);
       final localIds = local.map((event) => event.eventId).toSet();
@@ -560,7 +556,11 @@ class FinanceStore {
     await for (final device in root.list(followLinks: false)) {
       if (device is! Directory) continue;
       await for (final file in device.list(followLinks: false)) {
-        if (file is! File || !file.path.endsWith('.jsonl')) continue;
+        if (file is! File ||
+            (!file.path.endsWith('.jsonl') &&
+                !file.path.endsWith('.jsonl.txt'))) {
+          continue;
+        }
         result.addAll(_parseLines(await file.readAsLines()));
       }
     }
@@ -570,6 +570,7 @@ class FinanceStore {
   Future<List<LedgerEvent>> _readRemoteEvents(DateTime month) async {
     final folder = _syncFolder;
     if (folder == null) return const [];
+    final result = <LedgerEvent>[];
     if (Platform.isAndroid) {
       final logs =
           await _folderChannel.invokeMapMethod<String, String>('readLogs', {
@@ -577,24 +578,81 @@ class FinanceStore {
             'fileName': '${_monthKey(month)}.jsonl',
           }) ??
           const <String, String>{};
+      result.addAll(
+        logs.values.expand((contents) => _parseLines(contents.split('\n'))),
+      );
+    } else {
+      result.addAll(await _readFlatRemoteEvents());
+      final eventsRoot = Directory(_join(folder, 'FinTrack', 'events'));
+      if (await eventsRoot.exists()) {
+        final fileName = '${_monthKey(month)}.jsonl';
+        await for (final entity in eventsRoot.list(followLinks: false)) {
+          if (entity is Directory) {
+            for (final candidateName in [fileName, '$fileName.txt']) {
+              final file = File(_join(entity.path, candidateName));
+              if (await file.exists()) {
+                result.addAll(_parseLines(await file.readAsLines()));
+              }
+            }
+          }
+        }
+      }
+    }
+    return result
+        .where((event) => _sameMonth(event.transactionDate, month))
+        .toList();
+  }
+
+  Future<List<LedgerEvent>> _readFlatRemoteEvents() async {
+    final folder = _syncFolder;
+    if (folder == null) return const [];
+    if (Platform.isAndroid) {
+      final logs =
+          await _folderChannel.invokeMapMethod<String, String>('readAllLogs', {
+            'folderUri': folder,
+          }) ??
+          const <String, String>{};
+      return logs.entries
+          .where((entry) => entry.key.startsWith('transaction.jsonl@'))
+          .expand((entry) => _parseLines(entry.value.split('\n')))
+          .toList();
+    }
+    final file = File(_join(folder, 'FinTrack', 'transaction.jsonl'));
+    if (!await file.exists()) return const [];
+    return _parseLines(await file.readAsLines());
+  }
+
+  Future<List<LedgerEvent>> _readAllRemoteEvents() async {
+    final folder = _syncFolder;
+    if (folder == null) return const [];
+    if (Platform.isAndroid) {
+      final logs =
+          await _folderChannel.invokeMapMethod<String, String>('readAllLogs', {
+            'folderUri': folder,
+          }) ??
+          const <String, String>{};
       return logs.values
           .expand((contents) => _parseLines(contents.split('\n')))
           .toList();
     }
-
-    final eventsRoot = Directory(_join(folder, 'FinTrack', 'events'));
-    if (!await eventsRoot.exists()) return const [];
-    final result = <LedgerEvent>[];
-    final fileName = '${_monthKey(month)}.jsonl';
-    await for (final entity in eventsRoot.list(followLinks: false)) {
-      if (entity is Directory) {
-        final file = File(_join(entity.path, fileName));
-        if (await file.exists()) {
-          result.addAll(_parseLines(await file.readAsLines()));
-        }
-      }
-    }
+    final result = await _readFlatRemoteEvents();
+    result.addAll(
+      await _readAllEventFiles(Directory(_join(folder, 'FinTrack', 'events'))),
+    );
     return result;
+  }
+
+  Future<void> _migrateToSharedTransactionFile() async {
+    final flatIds = (await _readFlatRemoteEvents())
+        .map((event) => event.eventId)
+        .toSet();
+    final existingEvents = [
+      ...await _readAllRemoteEvents(),
+      ...await _readAllEventFiles(Directory(_localEventsPath)),
+    ];
+    for (final event in existingEvents) {
+      if (flatIds.add(event.eventId)) await _appendRemote(event);
+    }
   }
 
   Future<void> _appendLocal(LedgerEvent event) async {
@@ -613,23 +671,18 @@ class FinanceStore {
   Future<void> _appendRemote(LedgerEvent event) async {
     final folder = _syncFolder;
     if (folder == null) return;
-    final name = '${_monthKey(event.transactionDate)}.jsonl';
     if (Platform.isAndroid) {
       await _folderChannel.invokeMethod<void>('appendEvent', {
         'folderUri': folder,
-        'deviceId': event.deviceId,
-        'fileName': name,
         'line': '${jsonEncode(event.toJson())}\n',
       });
       return;
     }
     final line = utf8.encode('${jsonEncode(event.toJson())}\n');
-    final directory = Directory(
-      _join(folder, 'FinTrack', 'events', event.deviceId),
-    );
+    final directory = Directory(_join(folder, 'FinTrack'));
     await directory.create(recursive: true);
     await File(
-      _join(directory.path, name),
+      _join(directory.path, 'transaction.jsonl'),
     ).writeAsBytes(line, mode: FileMode.append, flush: true);
   }
 

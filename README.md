@@ -83,11 +83,11 @@ Syncthing transfers files directly between your devices when possible, with no F
 
 ### 3. Select the folder in FinTrack
 
-On each device, open FinTrack **Settings → Free device sync → Choose Syncthing folder**. Select the local root of the Syncthing folder you just shared (for example, `FinTrack Sync`). Do not select a `FinTrack` or `events` subfolder; FinTrack creates and manages those inside the selected folder. On Android, grant FinTrack access to the folder in the system folder picker.
+On each device, open FinTrack **Settings → Free device sync → Choose Syncthing folder**. Select the local root of the Syncthing folder you just shared (for example, `FinTrack Sync`). Do not select a `FinTrack` subfolder; FinTrack creates it inside the selected folder. On Android, grant FinTrack access to the folder in the system folder picker.
 
 To verify setup, add a test expense on one device, wait for Syncthing to finish, then open FinTrack on another device and use **Refresh shared folder** from Settings if the expense has not appeared. FinTrack also refreshes at launch, when returning to the foreground, and every 30 seconds while open.
 
-FinTrack stores data under `FinTrack/events/` within the shared folder. Each device writes to its own monthly append-only event files, which helps preserve simultaneous additions. Keep the same shared folder selected in FinTrack on every device.
+FinTrack stores the shared ledger in one readable `FinTrack/transaction.jsonl` file. Keep the same shared folder selected in FinTrack on every device. Existing event files from earlier app versions are merged into this file the first time the updated app syncs.
 
 Transactions are also cached in the app's private storage, so they remain available offline if Syncthing is temporarily stopped. Shared files are readable JSON lines; protect the folder with your device account and Syncthing sharing settings. Syncthing synchronizes changes but is not a separate backup, so keep an independent backup if you need recovery from accidental edits or deletions.
 
