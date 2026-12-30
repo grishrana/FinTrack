@@ -696,14 +696,14 @@ class _FinanceHomeState extends State<FinanceHome> with WidgetsBindingObserver {
                   label: 'Transactions',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.credit_score_outlined),
-                  selectedIcon: Icon(Icons.credit_score),
-                  label: 'Credits',
-                ),
-                NavigationDestination(
                   icon: Icon(Icons.insights_outlined),
                   selectedIcon: Icon(Icons.insights),
                   label: 'Summary',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.credit_score_outlined),
+                  selectedIcon: Icon(Icons.credit_score),
+                  label: 'Credits',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.tune_outlined),
