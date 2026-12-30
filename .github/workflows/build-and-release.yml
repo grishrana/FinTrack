@@ -72,11 +72,22 @@ jobs:
           fi
           flutter build apk --release --obfuscate --split-debug-info=build/symbols/android "${build_args[@]}"
 
+      - name: Name APK for download
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_RUN_NUMBER}"
+          fi
+          apk_name="FinTrack-${version}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk_name"
+          echo "APK_ASSET_NAME=$apk_name" >> "$GITHUB_ENV"
+
       - name: Upload Android download
         uses: actions/upload-artifact@v4
         with:
           name: FinTrack-android
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: ${{ env.APK_ASSET_NAME }}
           if-no-files-found: error
           retention-days: 30
 
